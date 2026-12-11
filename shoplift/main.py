@@ -167,6 +167,10 @@ class CameraWorker(threading.Thread):
             for tid, box in zip(res.boxes.id.tolist(), res.boxes.xyxy.tolist()):
                 lines, level = self.engine.describe(int(tid), t)
                 draw_labels(annotated, box, lines, level)
+                # the point the zones are tested with: bottom-centre of the box (the feet)
+                foot = (int((box[0] + box[2]) / 2), int(box[3]))
+                cv2.circle(annotated, foot, 6, (255, 255, 255), -1)
+                cv2.circle(annotated, foot, 6, (0, 0, 0), 2)
         for b in bags:
             cv2.rectangle(annotated, (int(b[0]), int(b[1])), (int(b[2]), int(b[3])), (255, 200, 0), 2)
             cv2.putText(annotated, "bag", (int(b[0]), int(b[1]) - 4),

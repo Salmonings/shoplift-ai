@@ -110,6 +110,7 @@ class _Track:
         default_factory=lambda: {L_WRIST: _WristState(), R_WRIST: _WristState()}
     )
     conceal_events: deque = field(default_factory=deque)
+    pose_note: str | None = None   # why hands couldn't be judged this frame, for the live view
     bag_events: deque = field(default_factory=deque)
     staff_ema: float | None = None
     last_alert: dict[str, float] = field(default_factory=dict)
@@ -207,6 +208,10 @@ class RuleEngine:
             lines[0] += f" staff?{tr.staff_ema:.0%}"
         for name, entered in tr.zone_entry.items():
             lines.append(f"{name} {int(t - entered)}s")
+        if not tr.zone_entry and self.zones:
+            lines.append("no zone")
+        elif any(z.type == "high_value" and z.name in tr.zone_entry for z in self.zones) and tr.pose_note:
+            lines.append(tr.pose_note)
         hands = {"reach": "reaching", "body": "hand at body", "bag": "hand in bag"}
         for side, w in (("L", tr.wrists[L_WRIST]), ("R", tr.wrists[R_WRIST])):
             if w.state:
@@ -255,13 +260,18 @@ class RuleEngine:
         need = (L_SHOULDER, R_SHOULDER, L_HIP, R_HIP)
         for ws in tr.wrists.values():
             ws.state = None
+        tr.pose_note = None
         if any(kconf[i] < c.min_kpt_conf for i in need):
+            tr.pose_note = "pose unclear"     # shoulders/hips hidden or blurry
             return []
         sh_mid = mid(kpts[L_SHOULDER], kpts[R_SHOULDER])
         hip_mid = mid(kpts[L_HIP], kpts[R_HIP])
         torso = dist(sh_mid, hip_mid)
         if torso < 10:  # person too small / bad pose
+            tr.pose_note = "too small"
             return []
+        if all(kconf[w] < c.min_kpt_conf for w in tr.wrists):
+            tr.pose_note = "hands hidden"
         body_center = mid(sh_mid, hip_mid)
 
         for w_idx, ws in tr.wrists.items():
