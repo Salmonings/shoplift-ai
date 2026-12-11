@@ -1,4 +1,4 @@
-ultralytics>=8.3
+ultralytics>=8.4.80   # `quantize` replaced the deprecated `half` flag
 opencv-python>=4.9
 pyyaml>=6.0
 lap>=0.5.12          # needed by the ByteTrack tracker

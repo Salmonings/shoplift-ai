@@ -22,6 +22,10 @@ File layout (gzipped JSON):
       ]
     }
 
+"staff_score" is this frame's uniform check (1 = uniform seen, 0 = not) or null
+when it could not be checked (shoulders/collar not visible). "is_staff" is the
+smoothed decision over time.
+
 Coordinates are pixels in the camera frame. The event's label lives in the
 events table (pose_path column), so join on event_id when building a dataset.
 """
@@ -44,7 +48,7 @@ def frame_record(t, tracks, bags) -> dict:
              "box": [round(float(v), 1) for v in box],
              "kp": [[round(float(x), 1), round(float(y), 1)] for x, y in kp],
              "kc": [round(float(c), 3) for c in kc],
-             "staff_score": round(float(score), 3),
+             "staff_score": None if score is None else round(float(score), 3),
              "is_staff": bool(is_staff)}
             for tid, box, kp, kc, score, is_staff in tracks
         ],

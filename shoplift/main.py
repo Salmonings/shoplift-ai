@@ -17,7 +17,7 @@ from .camera import CameraReader
 from .clipper import ClipRecorder
 from .events import EventStore
 from .rules import RuleConfig, RuleEngine, Zone
-from .models import SharedBagDetector, load
+from .models import SharedBagDetector, load, quantize_from
 from .staff import StaffConfig, staff_score
 
 log = logging.getLogger("shoplift")
@@ -88,7 +88,7 @@ class CameraWorker(threading.Thread):
         self.fps = float(cam_cfg.get("process_fps", global_cfg.get("process_fps", 8)))
         self.imgsz = int(cam_cfg.get("imgsz", global_cfg.get("imgsz", 640)))
         self.device = global_cfg.get("device", 0)
-        self.half = bool(global_cfg.get("half", self.device != "cpu"))
+        self.quantize = quantize_from(global_cfg)
         self.reader = CameraReader(self.cam_id, cam_cfg["url"])
         # one pose model per camera: the tracker keeps per-stream state
         self.model = load(global_cfg.get("model", "yolo11n-pose.pt"), "pose")
@@ -134,7 +134,7 @@ class CameraWorker(threading.Thread):
 
     def _process(self, frame, t):
         results = self.model.track(frame, persist=True, tracker="bytetrack.yaml", classes=[0],
-                                   imgsz=self.imgsz, half=self.half, device=self.device, verbose=False)
+                                   imgsz=self.imgsz, quantize=self.quantize, device=self.device, verbose=False)
         res = next(iter(results), None)
         if res is None:
             return
@@ -232,7 +232,7 @@ def main():
         device = cfg.get("device", 0)
         bag_detector = SharedBagDetector(bag_cfg.get("model", "yolo11n.pt"), device,
                                          float(bag_cfg.get("conf", 0.30)), int(cfg.get("imgsz", 640)),
-                                         bool(cfg.get("half", device != "cpu")))
+                                         quantize_from(cfg))
     workers = [CameraWorker(c, cfg, store, sender, stop, bag_detector, live) for c in cfg["cameras"]]
     for w in workers:
         w.start()
