@@ -2,6 +2,7 @@ ultralytics>=8.4.80   # `quantize` replaced the deprecated `half` flag
 opencv-python>=4.9
 pyyaml>=6.0
 lap>=0.5.12          # needed by the ByteTrack tracker
+imageio-ffmpeg>=0.5     # bundled ffmpeg (Windows too): converts clips to H.264 so browsers play them
 fastapi>=0.110
 uvicorn>=0.29
 pytest>=8.0

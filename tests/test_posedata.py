@@ -80,3 +80,21 @@ def test_frame_record_unknown_staff_score():
                                       (4, (0, 0, 10, 20), kp, [0.5] * 17, 1.0, True)], [])
     assert rec["tracks"][0]["staff_score"] is None
     assert rec["tracks"][1]["staff_score"] == 1.0
+
+
+def test_old_mp4v_clips_are_converted(tmp_path, monkeypatch):
+    import cv2
+
+    from shoplift import clipper
+    if not clipper.find_ffmpeg():
+        import pytest
+        pytest.skip("no ffmpeg")
+    clip = tmp_path / "old.mp4"
+    vw = cv2.VideoWriter(str(clip), cv2.VideoWriter_fourcc(*"mp4v"), 8, (64, 48))
+    for _ in range(8):
+        vw.write(np.zeros((48, 64, 3), np.uint8))
+    vw.release()
+    assert clipper.needs_fix(clip)
+    assert clipper.fix_clips(tmp_path) == (1, 0)
+    assert not clipper.needs_fix(clip) and clip.stat().st_size > 0
+    assert clipper.fix_clips(tmp_path) == (0, 0)             # already fine: left alone

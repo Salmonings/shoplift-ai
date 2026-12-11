@@ -95,9 +95,21 @@ class ClipRecorder:
                 log.exception("clip callback failed")
 
 
+def find_ffmpeg() -> str | None:
+    """ffmpeg on PATH, else the copy bundled with the imageio-ffmpeg package (works on Windows)."""
+    exe = shutil.which("ffmpeg")
+    if exe:
+        return exe
+    try:
+        import imageio_ffmpeg
+        return imageio_ffmpeg.get_ffmpeg_exe()
+    except Exception:
+        return None
+
+
 def _to_browser_mp4(src: str, dst: str) -> None:
     """Re-encode to H.264 so browsers can play it. Falls back to the raw file."""
-    ffmpeg = shutil.which("ffmpeg")
+    ffmpeg = find_ffmpeg()
     if ffmpeg:
         r = subprocess.run(
             [ffmpeg, "-y", "-loglevel", "error", "-i", src, "-c:v", "libx264", "-preset", "veryfast",
@@ -109,5 +121,38 @@ def _to_browser_mp4(src: str, dst: str) -> None:
             return
         log.warning("ffmpeg failed (%s); keeping mp4v clip", r.stderr.strip()[-200:])
     else:
-        log.warning("ffmpeg not found; clips will not play in browsers (apt install ffmpeg)")
+        log.warning("ffmpeg not found; clips will not play in browsers: pip install imageio-ffmpeg")
     os.replace(src, dst)
+
+
+def needs_fix(path: str | Path) -> bool:
+    """True for an MP4 that isn't H.264 (the mp4v fallback browsers can't play)."""
+    with open(path, "rb") as f:
+        data = f.read()
+    return b"avc1" not in data and b"mp4v" in data
+
+
+def fix_clips(clip_dir: str | Path) -> tuple[int, int]:
+    """Re-encode old mp4v clips in place to H.264. Returns (fixed, failed)."""
+    fixed = failed = 0
+    for clip in sorted(Path(clip_dir).glob("*.mp4")):
+        if clip.name.endswith(".raw.mp4") or not needs_fix(clip):
+            continue
+        raw = clip.with_name(clip.name[:-4] + ".raw.mp4")
+        os.replace(clip, raw)
+        _to_browser_mp4(str(raw), str(clip))
+        if needs_fix(clip):
+            failed += 1
+        else:
+            fixed += 1
+            print(f"fixed {clip.name}")
+    return fixed, failed
+
+
+if __name__ == "__main__":  # python -m shoplift.clipper [data/clips]
+    import sys
+
+    if not find_ffmpeg():
+        raise SystemExit("ffmpeg not found: pip install imageio-ffmpeg")
+    done, bad = fix_clips(sys.argv[1] if len(sys.argv) > 1 else "data/clips")
+    print(f"{done} clip(s) converted for browsers, {bad} failed")
