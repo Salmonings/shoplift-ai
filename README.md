@@ -166,8 +166,10 @@ With that flag, sound works without the first tap. Add it to the desktop session
 `http://ip:8080/?token=…` once on each allowed device. Also firewall port 8080 to the
 store LAN (`ufw allow from 192.168.1.0/24 to any port 8080`).
 
-Clips are converted to H.264 with ffmpeg so browsers can play them:
-`sudo apt install ffmpeg`.
+Clips are converted to H.264 so browsers can play them. `imageio-ffmpeg` (in
+requirements.txt) brings its own ffmpeg, also on Windows; a system ffmpeg on PATH is used
+first if there is one. Clips saved before ffmpeg was available show "No video with supported
+format" in the browser; convert them once with `python -m shoplift.clipper data/clips`.
 
 Screen text lives in the `T` object at the top of the script in
 `shoplift/static/dashboard.html`. Translate it there, e.g. into Arabic.
