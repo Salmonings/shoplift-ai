@@ -98,3 +98,18 @@ def test_cleanup_drops_stale_tracks():
     run(e, [NEUTRAL])
     e.cleanup(100)
     assert e.tracks == {}
+
+
+def test_describe_for_live_view():
+    e = RuleEngine("cam", [HV], RuleConfig(concealment_min_events=2))
+    run(e, [REACH])
+    lines, level = e.describe(1, 0.0)
+    assert lines[0] == "#1" and "cosmetics 0s" in lines and "L: reaching" in lines
+    assert level == "watch"                                  # reach pending
+    run(e, [POCKET, NEUTRAL], t0=0.25)
+    lines, level = e.describe(1, 0.5)
+    assert "conceal 1/2" in lines and level == "watch"
+    run(e, [REACH, POCKET], t0=0.75)                         # second move fires the alert
+    assert e.describe(1, 1.0)[1] == "alert"
+    assert e.describe(1, 10.0)[1] == "ok"
+    assert e.describe(99, 0.0) == (["#99"], "ok")            # unknown track

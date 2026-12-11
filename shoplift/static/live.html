@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Live · {{STORE_ID}}</title>
+<link rel="icon" href="data:,">
+<style>
+  :root { --bg: #0e1013; --panel: #171a1f; --line: #262a31; --text: #e8eaed; --muted: #8b929c;
+    --ok: #50c850; --watch: #ffa500; --alert: #ff3b3b; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
+    font: 16px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  body { display: grid; grid-template-rows: auto 1fr; }
+  header { display: flex; align-items: center; gap: 20px; padding: 12px 20px; flex-wrap: wrap;
+    border-bottom: 1px solid var(--line); background: var(--panel); }
+  .store { font-weight: 700; font-size: 20px; }
+  a.back { color: var(--muted); text-decoration: none; border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; font-size: 14px; }
+  .legend { display: flex; gap: 14px; margin-left: auto; color: var(--muted); font-size: 14px; flex-wrap: wrap; }
+  .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; }
+  #grid { display: grid; gap: 10px; padding: 10px; min-height: 0; overflow: auto;
+    grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); align-content: start; }
+  #grid.single { grid-template-columns: 1fr; height: 100%; }
+  .tile { position: relative; background: #000; border-radius: 10px; overflow: hidden; cursor: zoom-in;
+    aspect-ratio: 16 / 9; border: 1px solid var(--line); }
+  #grid.single .tile { aspect-ratio: auto; height: 100%; cursor: zoom-out; }
+  .tile img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+  .tile .name { position: absolute; top: 8px; right: 8px; background: rgba(0,0,0,.65); padding: 3px 9px;
+    border-radius: 6px; font-size: 14px; font-weight: 600; }
+  .tile .name::before { content: "●"; color: var(--ok); margin-right: 6px; }
+  .tile.off .name::before { color: var(--alert); }
+  .tile .msg { position: absolute; inset: 0; display: grid; place-items: center; color: var(--muted); }
+  .empty { color: var(--muted); padding: 40px; text-align: center; font-size: 20px; }
+  @media (max-width: 900px) { #grid { grid-template-columns: 1fr; } .legend { display: none; } }
+</style>
+</head>
+<body>
+<header>
+  <div class="store">{{STORE_ID}} · Live</div>
+  <a class="back" href="/">← Alerts</a>
+  <div class="legend">
+    <span><i style="background:var(--ok)"></i>normal</span>
+    <span><i style="background:var(--watch)"></i>reach / moves counted</span>
+    <span><i style="background:var(--alert)"></i>alert fired</span>
+    <span><i style="background:#00c8ff"></i>bag</span>
+    <span><i style="background:#ff2020"></i>high-value zone</span>
+  </div>
+</header>
+<div id="grid"></div>
+
+<script>
+const T = { connecting: "Connecting to camera…", none: "No cameras are running, or the live view is turned off.",
+            offline: "No picture – camera offline?" };
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+let cams = [];
+let only = new URLSearchParams(location.search).get("cam");
+
+function streamUrl(id) { return `/live/${encodeURIComponent(id)}.mjpg?r=${Date.now()}`; }
+
+function render() {
+  const shown = only ? cams.filter((c) => c.id === only) : cams;
+  $("grid").classList.toggle("single", !!only);
+  if (!shown.length) { $("grid").innerHTML = `<div class="empty">${T.none}</div>`; return; }
+  $("grid").innerHTML = shown.map((c) => `
+    <div class="tile ${c.online ? "" : "off"}" data-id="${esc(c.id)}">
+      <div class="msg">${c.online ? T.connecting : T.offline}</div>
+      <img alt="">
+      <div class="name">${esc(c.id)}</div>
+    </div>`).join("");
+  document.querySelectorAll(".tile").forEach((el) => {
+    const img = el.querySelector("img"), id = el.dataset.id;
+    img.onload = () => el.querySelector(".msg").style.display = "none";
+    img.onerror = () => setTimeout(() => { img.src = streamUrl(id); }, 2000);   // reconnect
+    img.src = streamUrl(id);
+    el.onclick = () => {
+      only = only ? null : id;
+      history.replaceState(null, "", only ? `?cam=${encodeURIComponent(only)}` : location.pathname);
+      render();
+    };
+  });
+}
+
+async function refresh() {
+  try {
+    const r = await fetch("/api/cameras");
+    if (r.status === 401) { location.reload(); return; }
+    const next = await r.json();
+    const changed = next.map((c) => c.id).join() !== cams.map((c) => c.id).join();
+    cams = next;
+    if (changed) render();
+    else document.querySelectorAll(".tile").forEach((el) => {
+      const c = cams.find((x) => x.id === el.dataset.id);
+      el.classList.toggle("off", !(c && c.online));
+    });
+  } catch (e) {}
+}
+
+refresh();
+setInterval(refresh, 5000);
+</script>
+</body>
+</html>

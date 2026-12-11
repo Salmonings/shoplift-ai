@@ -22,6 +22,7 @@ from .staff import StaffConfig, staff_score
 
 log = logging.getLogger("shoplift")
 
+LEVEL_COLORS = {"ok": (80, 200, 80), "watch": (0, 165, 255), "alert": (0, 0, 255)}  # BGR
 ZONE_COLORS = {"high_value": (0, 0, 255), "till": (0, 200, 0), "exit": (255, 0, 255), "floor": (200, 200, 0)}
 
 
@@ -42,15 +43,47 @@ def draw_zones(frame, zones):
         cv2.putText(frame, z.name, pts[0], cv2.FONT_HERSHEY_SIMPLEX, 0.6, color, 2)
 
 
+def draw_labels(frame, box, lines, level):
+    """Stack the rule engine's view of one person inside the top of their box."""
+    color = LEVEL_COLORS[level]
+    x1, y1, x2, y2 = (int(v) for v in box)
+    if level != "ok":
+        cv2.rectangle(frame, (x1, y1), (x2, y2), color, 3)
+    font, scale, th = cv2.FONT_HERSHEY_SIMPLEX, 0.45, 1
+    y = y1 + 4
+    for text in lines:
+        (tw, tht), _ = cv2.getTextSize(text, font, scale, th)
+        cv2.rectangle(frame, (x1, y), (x1 + tw + 6, y + tht + 6), (20, 20, 20), -1)
+        cv2.putText(frame, text, (x1 + 3, y + tht + 2), font, scale, color, th, cv2.LINE_AA)
+        y += tht + 7
+
+
+def draw_banner(frame, text):
+    """Red bar along the bottom; shrinks the text, then cuts it, to fit the frame width."""
+    h, w = frame.shape[:2]
+    font, scale = cv2.FONT_HERSHEY_SIMPLEX, 0.7
+    fits = lambda s, sc: cv2.getTextSize(s, font, sc, 1)[0][0] <= w - 20
+    while scale > 0.45 and not fits(text, scale):
+        scale -= 0.05
+    while len(text) > 4 and not fits(text, scale):
+        text = text[:-4] + "..."
+    cv2.rectangle(frame, (0, h - 34), (w, h), (0, 0, 200), -1)
+    cv2.putText(frame, text, (10, h - 11), font, scale, (255, 255, 255), 1, cv2.LINE_AA)
+
+
 class CameraWorker(threading.Thread):
     def __init__(self, cam_cfg, global_cfg, store: EventStore, sender, stop: threading.Event,
-                 bag_detector: SharedBagDetector | None = None):
+                 bag_detector: SharedBagDetector | None = None, live=None):
         super().__init__(name=f"worker-{cam_cfg['id']}", daemon=True)
         self.cam_id = cam_cfg["id"]
         self.cfg = global_cfg
         self.store = store
         self.sender = sender
         self.stop_evt = stop
+        self.live = live
+        if live is not None:
+            live.register(self.cam_id)
+        self._banner: tuple[str, float] | None = None   # (text, until)
         # per-camera overrides: low-risk cameras can run slower to save GPU
         self.fps = float(cam_cfg.get("process_fps", global_cfg.get("process_fps", 8)))
         self.imgsz = int(cam_cfg.get("imgsz", global_cfg.get("imgsz", 640)))
@@ -129,13 +162,11 @@ class CameraWorker(threading.Thread):
                     staff_ids.add(tid)
                     log.debug("[%s] track %s treated as staff", self.cam_id, tid)
 
-        annotated = res.plot(boxes=True, kpt_line=True)
+        annotated = res.plot(boxes=True, kpt_line=True, labels=False)
         if res.boxes is not None and res.boxes.id is not None:
             for tid, box in zip(res.boxes.id.tolist(), res.boxes.xyxy.tolist()):
-                tid = int(tid)
-                if tid in staff_ids:
-                    cv2.putText(annotated, "STAFF", (int(box[0]), int(box[3]) - 6),
-                                cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 255, 255), 2)
+                lines, level = self.engine.describe(int(tid), t)
+                draw_labels(annotated, box, lines, level)
         for b in bags:
             cv2.rectangle(annotated, (int(b[0]), int(b[1])), (int(b[2]), int(b[3])), (255, 200, 0), 2)
             cv2.putText(annotated, "bag", (int(b[0]), int(b[1]) - 4),
@@ -143,7 +174,14 @@ class CameraWorker(threading.Thread):
         draw_zones(annotated, self.zones)
         cv2.putText(annotated, time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(t)),
                     (10, 25), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (255, 255, 255), 2)
+        if alerts:
+            a = alerts[-1]
+            self._banner = (f"ALERT {a.rule} #{a.track_id}: {a.details}", t + 4)
+        if self._banner and t < self._banner[1]:
+            draw_banner(annotated, self._banner[0])
         self.clipper.push(annotated, posedata.frame_record(t, pose_tracks, bags))
+        if self.live is not None:
+            self.live.publish(self.cam_id, annotated, t)
 
         for a in alerts:
             store_id = self.cfg["store_id"]
@@ -174,10 +212,16 @@ def main():
     store = EventStore(cfg.get("event_db", "data/events.db"))
     sender = build_sender(cfg.get("alerts", {}))
     dash = cfg.get("dashboard", {}) or {}
+    live = None
     if dash.get("enabled", True):
         from .dashboard import start_in_thread
+        from .live import LiveHub
+        live_cfg = dash.get("live", {}) or {}
+        if live_cfg.get("enabled", True):
+            live = LiveHub(live_cfg.get("jpeg_quality", 70), live_cfg.get("max_width", 960))
         token = os.environ.get(dash.get("token_env", "DASHBOARD_TOKEN")) or None
-        start_in_thread(store, cfg["store_id"], dash.get("host", "0.0.0.0"), int(dash.get("port", 8080)), token)
+        start_in_thread(store, cfg["store_id"], dash.get("host", "0.0.0.0"), int(dash.get("port", 8080)), token,
+                        live=live, live_fps=float(live_cfg.get("fps", 8)))
     stop = threading.Event()
     signal.signal(signal.SIGINT, lambda *_: stop.set())
     signal.signal(signal.SIGTERM, lambda *_: stop.set())
@@ -189,7 +233,7 @@ def main():
         bag_detector = SharedBagDetector(bag_cfg.get("model", "yolo11n.pt"), device,
                                          float(bag_cfg.get("conf", 0.30)), int(cfg.get("imgsz", 640)),
                                          bool(cfg.get("half", device != "cpu")))
-    workers = [CameraWorker(c, cfg, store, sender, stop, bag_detector) for c in cfg["cameras"]]
+    workers = [CameraWorker(c, cfg, store, sender, stop, bag_detector, live) for c in cfg["cameras"]]
     for w in workers:
         w.start()
     log.info("running %d camera(s) for store %s", len(workers), cfg["store_id"])
