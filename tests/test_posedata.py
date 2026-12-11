@@ -71,3 +71,12 @@ def test_event_store_pose_path_and_migration(tmp_path):
     eid = s.add("s1", Alert("concealment", "high", "cam", 7, 1.0, "2 moves"))
     s.set_pose(eid, "data/pose/a.pose.json.gz")
     assert s.get(eid)["pose_path"] == "data/pose/a.pose.json.gz"
+
+
+def test_frame_record_unknown_staff_score():
+    # staff_score() returns None when the shoulders/collar aren't visible; that must not crash the frame
+    kp = [(1.0, 2.0)] * 17
+    rec = posedata.frame_record(5.0, [(3, (0, 0, 10, 20), kp, [0.5] * 17, None, False),
+                                      (4, (0, 0, 10, 20), kp, [0.5] * 17, 1.0, True)], [])
+    assert rec["tracks"][0]["staff_score"] is None
+    assert rec["tracks"][1]["staff_score"] == 1.0
