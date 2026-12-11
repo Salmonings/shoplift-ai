@@ -1,0 +1,72 @@
+# Copy to config.yaml (one per store) and edit.
+store_id: store-01
+
+model: yolo11n-pose.pt     # after `python -m shoplift.export_trt`: yolo11n-pose.engine (2-3x faster)
+device: 0                  # GPU index, or "cpu" for testing only
+half: true                 # FP16 on the GPU: faster, same accuracy
+imgsz: 640                 # model input size. 480 = faster, slightly less accurate (re-export engines if changed)
+process_fps: 8             # frames analysed per second per camera (override per camera below)
+
+event_db: data/events.db
+clip_dir: data/clips
+clip_pre_seconds: 8
+clip_post_seconds: 4
+
+# On-screen alerts: open http://<this-box-ip>:8080 on the security monitor / managers' phones
+dashboard:
+  enabled: true
+  host: 0.0.0.0
+  port: 8080
+  token_env: DASHBOARD_TOKEN   # optional: export DASHBOARD_TOKEN=..., then open http://ip:8080/?token=... once per device
+
+# Staff filter: red shirt + black collar. Staff can restock freely; see staff_* rules below.
+staff:
+  enabled: true
+  min_red_fraction: 0.35     # lower if staff are missed under warm/dim lighting
+  require_collar: true       # set false if the collar is rarely visible on your camera angles
+  min_collar_fraction: 0.25
+  # red_hue_low: 10          # advanced: HSV hue bands for "uniform red"
+  # red_hue_high: 165
+  # min_saturation: 90
+
+# Bag concealment: detects customers' own handbags/backpacks (not store baskets)
+bags:
+  enabled: true
+  model: yolo11n.pt          # or yolo11n.engine after export
+  conf: 0.30
+  every_n_frames: 2          # 15 cameras: check bags every 2nd frame (bags barely move); 1 = every frame
+
+# Defaults for every camera (override per camera under `rules:`)
+rules:
+  dwell_seconds: 45
+  reach_to_conceal_seconds: 1.5
+  concealment_window_seconds: 60
+  concealment_min_events: 2
+  alert_cooldown_seconds: 120
+  bag_min_events: 1          # one shelf-to-own-bag move is enough to alert
+  staff_threshold: 0.6
+  # Staff: restocking from a trolley is fine; shelf -> own bag or pocket is not
+  staff_bag_alerts: true             # high alert
+  staff_pocket_alerts: true          # medium alert
+  staff_concealment_min_events: 3    # pocket moves within 60 s before alerting (raise if restocking trips it)
+
+cameras:
+  - id: aisle-cosmetics
+    # ${CAM_PASS} is read from the environment. Use the camera's SUB-stream (lower res) to save GPU.
+    # Hikvision: /Streaming/Channels/102   Dahua: /cam/realmonitor?channel=1&subtype=1
+    url: rtsp://admin:${CAM_PASS}@192.168.1.21:554/Streaming/Channels/102
+    zones:   # generate these with: python -m shoplift.zone_tool --source <url>
+      - name: cosmetics
+        type: high_value
+        polygon: [[120, 180], [620, 180], [620, 470], [120, 470]]
+
+  - id: entrance
+    url: rtsp://admin:${CAM_PASS}@192.168.1.22:554/Streaming/Channels/102
+    process_fps: 6             # lower-risk camera: save GPU
+    bag_every_n_frames: 3
+    rules:
+      dwell_seconds: 600
+    zones:
+      - {name: floor, type: floor, polygon: [[0, 0], [640, 0], [640, 250], [0, 250]]}
+      - {name: till-1, type: till, polygon: [[0, 250], [250, 250], [250, 480], [0, 480]]}
+      - {name: door, type: exit, polygon: [[420, 250], [640, 250], [640, 480], [420, 480]]}

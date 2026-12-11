@@ -1,0 +1,278 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Alerts · {{STORE_ID}}</title>
+<link rel="icon" href="data:,">
+<style>
+  :root {
+    --bg: #0e1013; --panel: #171a1f; --line: #262a31; --text: #e8eaed; --muted: #8b929c;
+    --high: #ff3b3b; --medium: #ff9f1a; --low: #f2d43d; --ok: #2ecc71;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
+    font: 16px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  body { display: grid; grid-template-rows: auto 1fr; }
+
+  header { display: flex; align-items: center; gap: 24px; padding: 12px 20px;
+    border-bottom: 1px solid var(--line); background: var(--panel); }
+  .store { font-weight: 700; font-size: 20px; letter-spacing: .02em; }
+  .clock { font-variant-numeric: tabular-nums; font-size: 20px; color: var(--muted); }
+  .stats { display: flex; gap: 18px; margin-left: auto; color: var(--muted); }
+  .stats b { color: var(--text); font-size: 18px; margin-right: 4px; font-variant-numeric: tabular-nums; }
+  .conn { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 14px; }
+  .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--ok); }
+  .conn.down .dot { background: var(--high); animation: blink 1s infinite; }
+  .sound { background: none; border: 1px solid var(--line); color: var(--muted);
+    border-radius: 8px; padding: 6px 10px; cursor: pointer; font-size: 14px; }
+
+  main { display: grid; grid-template-columns: 1fr 360px; min-height: 0; }
+  #stage { position: relative; display: grid; grid-template-rows: auto 1fr auto; padding: 20px; gap: 16px; min-height: 0; }
+  #idle { display: grid; place-items: center; color: var(--muted); font-size: 28px; text-align: center; }
+  #idle small { display: block; font-size: 16px; margin-top: 8px; }
+
+  .alert-head { display: flex; align-items: baseline; gap: 16px; flex-wrap: wrap; }
+  .badge { font-weight: 800; text-transform: uppercase; letter-spacing: .06em; font-size: 14px;
+    padding: 4px 10px; border-radius: 6px; color: #111; }
+  .badge.high { background: var(--high); } .badge.medium { background: var(--medium); } .badge.low { background: var(--low); }
+  .rule { font-size: 34px; font-weight: 800; }
+  .meta { color: var(--muted); font-size: 20px; }
+  .details { font-size: 18px; color: var(--text); width: 100%; }
+
+  .video-wrap { position: relative; background: #000; border-radius: 12px; overflow: hidden;
+    display: grid; place-items: center; min-height: 0; }
+  video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+  .wait { color: var(--muted); font-size: 18px; }
+
+  .actions { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+  .actions button { font: inherit; font-size: 20px; font-weight: 700; padding: 16px 28px; border-radius: 10px;
+    border: 0; cursor: pointer; }
+  .btn-real { background: var(--high); color: #fff; }
+  .btn-false { background: #3a3f47; color: var(--text); }
+  .btn-seen { background: none; color: var(--muted); border: 1px solid var(--line) !important; }
+  .labelled { font-size: 18px; color: var(--muted); }
+  .hint { color: var(--muted); font-size: 14px; margin-left: auto; }
+
+  aside { border-left: 1px solid var(--line); background: var(--panel); overflow-y: auto; }
+  aside h2 { margin: 0; padding: 14px 16px; font-size: 14px; text-transform: uppercase; letter-spacing: .08em;
+    color: var(--muted); border-bottom: 1px solid var(--line); position: sticky; top: 0; background: var(--panel); }
+  .item { display: grid; grid-template-columns: 6px 1fr auto; gap: 12px; padding: 12px 16px;
+    border-bottom: 1px solid var(--line); cursor: pointer; }
+  .item:hover, .item.sel { background: #1f232a; }
+  .bar { border-radius: 3px; } .bar.high { background: var(--high); } .bar.medium { background: var(--medium); } .bar.low { background: var(--low); }
+  .item .t1 { font-weight: 600; } .item .t2 { color: var(--muted); font-size: 14px; }
+  .item .lab { font-size: 13px; color: var(--muted); align-self: center; }
+  .item.new .t1::after { content: " NEW"; color: var(--high); font-size: 12px; font-weight: 800; }
+
+  #flash { position: fixed; inset: 0; pointer-events: none; border: 0 solid var(--high); }
+  #flash.on { animation: flash 1s ease-out 3; }
+  @keyframes flash { 0% { border-width: 24px; background: rgba(255,59,59,.25); } 100% { border-width: 0; background: transparent; } }
+  @keyframes blink { 50% { opacity: .2; } }
+
+  #start { position: fixed; inset: 0; background: rgba(14,16,19,.96); display: grid; place-items: center; z-index: 10; cursor: pointer; text-align: center; }
+  #start div { font-size: 30px; font-weight: 700; }
+  #start p { color: var(--muted); font-size: 18px; }
+
+  @media (max-width: 900px) {  /* phones */
+    body { display: block; }
+    header { gap: 12px; padding: 10px 14px; }
+    .store { font-size: 16px; } .clock { font-size: 15px; } .conn { margin-left: auto; }
+    .sound { padding: 6px 8px; } .sound span { display: none; }
+    main { grid-template-columns: 1fr; grid-template-rows: auto auto; }
+    #stage { padding: 14px; } .meta { font-size: 15px; } .details { font-size: 15px; }
+    .video-wrap { aspect-ratio: 16 / 9; }
+    aside { border-left: 0; border-top: 1px solid var(--line); max-height: 45vh; }
+    .rule { font-size: 24px; } .stats { display: none; } .actions button { flex: 1; padding: 14px; font-size: 18px; }
+    .hint { display: none; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <div class="store">{{STORE_ID}}</div>
+  <div class="clock" id="clock">--:--:--</div>
+  <div class="stats" id="stats"></div>
+  <button class="sound" id="soundBtn" title="Toggle alarm sound">🔔<span> Sound on</span></button>
+  <div class="conn" id="conn"><span class="dot"></span><span id="connText">Live</span></div>
+</header>
+
+<main>
+  <section id="stage">
+    <div id="idle">No active alert<small>New alerts will appear here with sound.</small></div>
+  </section>
+  <aside>
+    <h2>Recent alerts</h2>
+    <div id="list"></div>
+  </aside>
+</main>
+
+<div id="flash"></div>
+<div id="start"><section><div>Tap to start the alert screen</div><p>This enables the alarm sound and keeps the screen awake.</p></section></div>
+
+<script>
+// ---- text (translate here) -------------------------------------------------
+const T = {
+  rules: { bag_concealment: "Item into own bag", concealment: "Possible concealment",
+           exit_without_till: "Left without paying?", long_dwell: "Long stay in zone",
+           staff_bag_concealment: "STAFF: item into own bag", staff_concealment: "STAFF: possible pocketing" },
+  real: "Real theft", fals: "False alarm", seen: "Seen",
+  markedReal: "Marked: real theft", markedFalse: "Marked: false alarm",
+  clipWait: "Preparing clip…", live: "Live", offline: "Connection lost – retrying",
+  today: "today", unreviewed: "to review", hint: "Keys: R = real · F = false · Space = seen",
+  check: "Watch the clip before approaching anyone.",
+};
+const POLL_MS = 2000, BEEP_EVERY_MS = 5000;
+
+// ---- state -----------------------------------------------------------------
+let events = [];               // newest first
+let selectedId = null;
+let maxSeenId = null;          // ids above this are new
+const unacked = new Set();     // high/medium alerts still beeping
+let soundOn = true, audioCtx = null, wakeLock = null, lastBeep = 0;
+
+const $ = (id) => document.getElementById(id);
+const fmtTime = (ts) => new Date(ts * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+// ---- sound -----------------------------------------------------------------
+function beep() {
+  if (!soundOn || !audioCtx) return;
+  const now = audioCtx.currentTime;
+  [0, 0.25, 0.5].forEach((dt) => {
+    const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+    o.type = "square"; o.frequency.value = 880;
+    g.gain.setValueAtTime(0.0001, now + dt);
+    g.gain.exponentialRampToValueAtTime(0.3, now + dt + 0.02);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + dt + 0.18);
+    o.connect(g).connect(audioCtx.destination); o.start(now + dt); o.stop(now + dt + 0.2);
+  });
+}
+function flash() { const f = $("flash"); f.classList.remove("on"); void f.offsetWidth; f.classList.add("on"); }
+
+$("start").onclick = async () => {
+  try { audioCtx = new (window.AudioContext || window.webkitAudioContext)(); await audioCtx.resume(); } catch (e) {}
+  try { if (document.documentElement.requestFullscreen && innerWidth > 900) await document.documentElement.requestFullscreen(); } catch (e) {}
+  try { wakeLock = await navigator.wakeLock?.request("screen"); } catch (e) {}
+  $("start").remove();
+};
+document.addEventListener("visibilitychange", async () => {
+  if (document.visibilityState === "visible" && wakeLock !== null) { try { wakeLock = await navigator.wakeLock.request("screen"); } catch (e) {} }
+});
+$("soundBtn").onclick = () => { soundOn = !soundOn; $("soundBtn").innerHTML = soundOn ? "🔔<span> Sound on</span>" : "🔕<span> Sound off</span>"; };
+
+// ---- rendering -------------------------------------------------------------
+function renderList() {
+  $("list").innerHTML = events.map((e) => `
+    <div class="item ${e.id === selectedId ? "sel" : ""} ${unacked.has(e.id) ? "new" : ""}" data-id="${e.id}">
+      <div class="bar ${esc(e.severity)}"></div>
+      <div><div class="t1">${esc(T.rules[e.rule] || e.rule)}</div>
+           <div class="t2">${fmtTime(e.ts)} · ${esc(e.camera_id)}</div></div>
+      <div class="lab">${e.label === "true" ? "✔ real" : e.label === "false" ? "✕ false" : ""}</div>
+    </div>`).join("");
+  document.querySelectorAll(".item").forEach((el) => el.onclick = () => select(+el.dataset.id));
+}
+
+function renderStage() {
+  const e = events.find((x) => x.id === selectedId);
+  if (!e) {
+    $("stage").innerHTML = `<div id="idle">No active alert<small>New alerts will appear here with sound.</small></div>`;
+    return;
+  }
+  const labelled = e.label === "true" ? T.markedReal : e.label === "false" ? T.markedFalse : "";
+  const current = $("stage").dataset.id == e.id ? $("stage").querySelector("video") : null;
+  const videoHtml = e.clip_url ? `<video src="${e.clip_url}" autoplay muted loop playsinline controls></video>`
+                               : `<div class="wait">${T.clipWait}</div>`;
+  // keep the playing video if nothing changed, so it doesn't restart every poll
+  const keepVideo = current && current.getAttribute("src") === e.clip_url;
+  $("stage").dataset.id = e.id;
+  $("stage").innerHTML = `
+    <div class="alert-head">
+      <span class="badge ${esc(e.severity)}">${esc(e.severity)}</span>
+      <span class="rule">${esc(T.rules[e.rule] || e.rule)}</span>
+      <span class="meta">${fmtTime(e.ts)} · ${esc(e.camera_id)} · #${e.id}</span>
+      <div class="details">${esc(e.details)} — ${T.check}</div>
+    </div>
+    <div class="video-wrap" id="vw">${keepVideo ? "" : videoHtml}</div>
+    <div class="actions">
+      ${labelled ? `<span class="labelled">${labelled}</span>` : `
+        <button class="btn-real" id="bReal">✔ ${T.real}</button>
+        <button class="btn-false" id="bFalse">✕ ${T.fals}</button>`}
+      ${unacked.has(e.id) ? `<button class="btn-seen" id="bSeen">${T.seen}</button>` : ""}
+      <span class="hint">${T.hint}</span>
+    </div>`;
+  if (keepVideo) $("vw").appendChild(current);
+  $("bReal") && ($("bReal").onclick = () => label(e.id, "true"));
+  $("bFalse") && ($("bFalse").onclick = () => label(e.id, "false"));
+  $("bSeen") && ($("bSeen").onclick = () => ack(e.id));
+}
+
+function select(id) { selectedId = id; renderList(); renderStage(); }
+function ack(id) { unacked.delete(id); renderList(); renderStage(); }
+
+async function label(id, value) {
+  try {
+    const r = await fetch(`/api/events/${id}/label`, { method: "POST", headers: { "Content-Type": "application/json" },
+                                                       body: JSON.stringify({ label: value }) });
+    if (!r.ok) throw new Error(r.status);
+    const e = events.find((x) => x.id === id); if (e) e.label = value;
+    unacked.delete(id);
+    // jump to the next unacknowledged alert, if any
+    const next = events.find((x) => unacked.has(x.id));
+    if (next) selectedId = next.id;
+    renderList(); renderStage(); loadStats();
+  } catch (err) { alert("Could not save – check the connection."); }
+}
+
+document.addEventListener("keydown", (ev) => {
+  if (selectedId == null) return;
+  const e = events.find((x) => x.id === selectedId);
+  if (ev.key === "r" || ev.key === "R") { if (e && !e.label) label(selectedId, "true"); }
+  else if (ev.key === "f" || ev.key === "F") { if (e && !e.label) label(selectedId, "false"); }
+  else if (ev.key === " ") { ev.preventDefault(); ack(selectedId); }
+});
+
+// ---- polling ---------------------------------------------------------------
+function setConn(ok) { $("conn").classList.toggle("down", !ok); $("connText").textContent = ok ? T.live : T.offline; }
+
+async function poll() {
+  try {
+    const r = await fetch("/api/events?limit=50");
+    if (r.status === 401) { location.reload(); return; }
+    const data = await r.json();
+    setConn(true);
+    if (maxSeenId === null) {           // first load: show history, don't alarm
+      maxSeenId = data.length ? data[0].id : 0;
+      events = data;
+      if (events.length && selectedId === null) selectedId = events[0].id;
+    } else {
+      const fresh = data.filter((e) => e.id > maxSeenId).reverse();
+      events = data;
+      for (const e of fresh) {
+        if (e.severity !== "low") { unacked.add(e.id); selectedId = e.id; flash(); beep(); lastBeep = Date.now(); }
+        else if (selectedId === null) selectedId = e.id;
+      }
+      if (data.length) maxSeenId = Math.max(maxSeenId, data[0].id);
+    }
+    renderList(); renderStage();
+  } catch (err) { setConn(false); }
+}
+
+async function loadStats() {
+  try {
+    const s = await (await fetch("/api/stats")).json();
+    $("stats").innerHTML = `<span><b>${s.today}</b>${T.today}</span><span><b>${s.real}</b>real</span>
+                            <span><b>${s.false}</b>false</span><span><b>${s.unreviewed}</b>${T.unreviewed}</span>`;
+  } catch (e) {}
+}
+
+setInterval(() => { $("clock").textContent = new Date().toLocaleTimeString(); }, 1000);
+setInterval(() => {                      // keep beeping until someone reacts
+  if (unacked.size && Date.now() - lastBeep > BEEP_EVERY_MS) { beep(); lastBeep = Date.now(); }
+}, 1000);
+setInterval(poll, POLL_MS);
+setInterval(loadStats, 15000);
+poll(); loadStats();
+</script>
+</body>
+</html>
