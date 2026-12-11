@@ -25,7 +25,7 @@
   .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--ok); }
   .conn.down .dot { background: var(--high); animation: blink 1s infinite; }
   .sound { background: none; border: 1px solid var(--line); color: var(--muted);
-    border-radius: 8px; padding: 6px 10px; cursor: pointer; font-size: 14px; }
+    border-radius: 8px; padding: 6px 10px; cursor: pointer; font-size: 14px; text-decoration: none; }
 
   main { display: grid; grid-template-columns: 1fr 360px; min-height: 0; }
   #stage { position: relative; display: grid; grid-template-rows: auto 1fr auto; padding: 20px; gap: 16px; min-height: 0; }
@@ -93,6 +93,7 @@
   <div class="store">{{STORE_ID}}</div>
   <div class="clock" id="clock">--:--:--</div>
   <div class="stats" id="stats"></div>
+  <a class="sound" href="/live" title="Watch the cameras with detections">📹<span> Live</span></a>
   <button class="sound" id="soundBtn" title="Toggle alarm sound">🔔<span> Sound on</span></button>
   <div class="conn" id="conn"><span class="dot"></span><span id="connText">Live</span></div>
 </header>

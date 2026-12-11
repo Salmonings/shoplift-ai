@@ -136,6 +136,26 @@ The detection process also serves an alert screen on port 8080 (`dashboard:` in 
 - **Managers' phones:** the same URL works on the store Wi-Fi with a phone layout.
 - **Low alerts** (long dwell) appear in the list silently.
 
+### Live view: see what it recognises
+
+Open `http://<store-box-ip>:8080/live` (or **📹 Live** on the alert screen) to watch every
+camera as the detector sees it, a few frames behind real time. Tap a camera to make it full screen.
+
+- **Skeleton and box** per tracked person, with a label inside the box: track id
+  (`#12`), `STAFF` (or `staff?45%` while the uniform check is undecided), the zones the
+  person is in with seconds spent, each hand's state (`reaching`, `hand at body`,
+  `hand in bag`) and counted moves against the threshold (`conceal 1/2`, `bag 0/1`).
+- **Box colour:** green = nothing going on, orange = a shelf reach is pending or moves are
+  counted, red = an alert fired for that person in the last 5 s. A red banner at the
+  bottom names the alert.
+- **Bags** in light blue, **zones** in their colours, as in the clips.
+
+This is the fastest way to tune rules on site: walk the aisle and watch the labels change.
+The same labels are burned into alert clips. Frames are only JPEG-encoded while someone is
+watching, and once per frame however many screens are open; turn it off with
+`dashboard.live.enabled: false`. It shows live customers, so the token and firewall advice
+below applies.
+
 Kiosk mode on a mini-PC or the store box itself (Ubuntu):
 ```bash
 google-chrome --kiosk --autoplay-policy=no-user-gesture-required http://localhost:8080

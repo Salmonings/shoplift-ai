@@ -97,6 +97,7 @@ class Alert:
 @dataclass
 class _WristState:
     last_reach_t: float | None = None
+    state: str | None = None   # "reach" | "body" | "bag" | None, last frame, for the live view
 
 
 @dataclass
@@ -169,6 +170,7 @@ class RuleEngine:
             else:
                 for w in tr.wrists.values():
                     w.last_reach_t = None
+                    w.state = None
             return alerts
 
         if in_high_value:
@@ -178,6 +180,7 @@ class RuleEngine:
             # leaving the zone resets pending reaches
             for w in tr.wrists.values():
                 w.last_reach_t = None
+                w.state = None
 
         if self.cfg.enable_exit_rule:
             alerts += self._exit(track_id, tr, t, current)
@@ -187,6 +190,39 @@ class RuleEngine:
     def is_staff(self, track_id: int) -> bool:
         tr = self.tracks.get(track_id)
         return bool(tr and tr.staff_ema is not None and tr.staff_ema >= self.cfg.staff_threshold)
+
+    def describe(self, track_id: int, t: float) -> tuple[list[str], str]:
+        """What the rules currently see for one person, for drawing on the live view.
+
+        Returns (short text lines, level) where level is "ok", "watch" (a reach is
+        pending or moves have been counted) or "alert" (an alert fired in the last 5 s).
+        """
+        tr = self.tracks.get(track_id)
+        if tr is None:
+            return [f"#{track_id}"], "ok"
+        c = self.cfg
+        staff = self.is_staff(track_id)
+        lines = [f"#{track_id} STAFF" if staff else f"#{track_id}"]
+        if tr.staff_ema is not None and not staff and tr.staff_ema >= c.staff_threshold / 2:
+            lines[0] += f" staff?{tr.staff_ema:.0%}"
+        for name, entered in tr.zone_entry.items():
+            lines.append(f"{name} {int(t - entered)}s")
+        hands = {"reach": "reaching", "body": "hand at body", "bag": "hand in bag"}
+        for side, w in (("L", tr.wrists[L_WRIST]), ("R", tr.wrists[R_WRIST])):
+            if w.state:
+                lines.append(f"{side}: {hands[w.state]}")
+        need = c.staff_concealment_min_events if staff else c.concealment_min_events
+        if tr.conceal_events:
+            lines.append(f"{'pocket' if staff else 'conceal'} {len(tr.conceal_events)}/{need}")
+        if tr.bag_events:
+            lines.append(f"bag {len(tr.bag_events)}/{c.bag_min_events}")
+        if any(t - at < 5 for at in tr.last_alert.values()):
+            level = "alert"
+        elif tr.conceal_events or tr.bag_events or any(w.last_reach_t is not None for w in tr.wrists.values()):
+            level = "watch"
+        else:
+            level = "ok"
+        return lines, level
 
     def _bags_of(self, bbox, bags):
         """Bags whose centre lies inside the person's box, widened by 30% each side."""
@@ -217,6 +253,8 @@ class RuleEngine:
         prefix = "staff_" if staff else ""
         who = "staff member's " if staff else ""
         need = (L_SHOULDER, R_SHOULDER, L_HIP, R_HIP)
+        for ws in tr.wrists.values():
+            ws.state = None
         if any(kconf[i] < c.min_kpt_conf for i in need):
             return []
         sh_mid = mid(kpts[L_SHOULDER], kpts[R_SHOULDER])
@@ -235,6 +273,7 @@ class RuleEngine:
             at_body = d_hip < hip_ratio * torso or (not staff and self._inside_torso(w, kpts, torso))
             reaching = not (at_body or in_bag) and dist(w, body_center) > c.reach_ratio * torso
 
+            ws.state = "bag" if in_bag else "body" if at_body else "reach" if reaching else None
             if reaching:
                 ws.last_reach_t = t
             elif (at_body or in_bag) and ws.last_reach_t is not None:
@@ -285,6 +324,7 @@ class RuleEngine:
         came_from_floor = tr.visited_types & {"high_value", "floor"}
         if has_till and came_from_floor and "till" not in tr.visited_types:
             tr.exit_alerted = True
+            tr.last_alert["exit"] = t
             return [Alert("exit_without_till", "medium", self.camera_id, tid, t,
                           "reached exit from shop floor without passing a till")]
         return []
