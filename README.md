@@ -164,6 +164,16 @@ python -m shoplift.review stats --days 7       # precision per camera and rule
 Pilot target before scaling: **≥30% precision on `concealment`** and no more than
 about 10 alerts per store per day. Below that, staff will start ignoring alerts.
 
+### Pose data for training (saved automatically)
+
+Alongside each clip, the same window (pre + post seconds) of body keypoints is saved to
+`data/pose/<name>.pose.json.gz` and its path is stored in the `pose_path` column of
+`events.db`. That file has every tracked person's 17 keypoints, box, staff score and the
+nearby bags in every analysed frame, plus the camera's zones. Together with the labels
+you set with `review mark`, these files are the training set for the v2 model (see
+Roadmap), so no video has to be re-processed later. Expect about 50–100 KB per alert.
+The format is documented in `shoplift/posedata.py`. Set `pose_dir: ""` to turn it off.
+
 ## Tests
 
 ```bash
@@ -176,6 +186,8 @@ Not legal advice. Have counsel confirm:
 - A PDPC licence or permit for operating CCTV / monitoring, **before** go-live.
 - Visible signage at entrances saying CCTV with automated analysis is in use.
 - A written retention period. Add a cron job that deletes `data/clips` older than N days.
+  Pose files in `data/pose` (keypoints only, no images) are kept separately so that job
+  does not delete the training data; they need their own retention period too.
 - No face recognition or biometric identification (sensitive data).
 
 ## Licensing note
@@ -191,7 +203,7 @@ touches the model.
 2. **Till exceptions:** join POS logs (voids, refunds, no-sale drawer opens, discounts)
    with till-camera timestamps. Often a bigger win than shoplifting.
 3. **v2 model:** train a pose-sequence classifier (e.g. an ST-GCN or a small
-   transformer on 2–3 s keypoint windows) on your labelled clips, pre-trained on the
-   public PoseLift and RetailS datasets (github.com/TeCSAR-UNCC). Replace the
-   `concealment` heuristic with its score.
+   transformer on 2–3 s keypoint windows) on the saved pose files of your labelled
+   alerts (`data/pose`), pre-trained on the public PoseLift and RetailS datasets
+   (github.com/TeCSAR-UNCC). Replace the `concealment` heuristic with its score.
 4. **Dashboard:** alerts per store and hour, precision, losses avoided.

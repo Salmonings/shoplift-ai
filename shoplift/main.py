@@ -11,6 +11,7 @@ import time
 import cv2
 import yaml
 
+from . import posedata
 from .alerts import build_sender
 from .camera import CameraReader
 from .clipper import ClipRecorder
@@ -70,7 +71,10 @@ class CameraWorker(threading.Thread):
         self.engine = RuleEngine(self.cam_id, self.zones, rule_cfg)
         self.clipper = ClipRecorder(global_cfg.get("clip_dir", "data/clips"), self.fps,
                                     global_cfg.get("clip_pre_seconds", 8),
-                                    global_cfg.get("clip_post_seconds", 4))
+                                    global_cfg.get("clip_post_seconds", 4),
+                                    pose_dir=global_cfg.get("pose_dir", "data/pose") or None)
+        self.zones_cfg = [{"name": z.name, "type": z.type, "polygon": [list(p) for p in z.polygon]}
+                          for z in self.zones]
 
     def run(self):
         self.reader.start()
@@ -109,6 +113,7 @@ class CameraWorker(threading.Thread):
 
         alerts = []
         staff_ids = set()
+        pose_tracks = []
         if res.boxes is not None and res.boxes.id is not None and res.keypoints is not None:
             ids = [int(tid) for tid in res.boxes.id.tolist()]
             boxes = res.boxes.xyxy.tolist()
@@ -118,7 +123,9 @@ class CameraWorker(threading.Thread):
                 kp = [tuple(p) for p in kp]
                 score = staff_score(frame, kp, kc, self.staff_cfg)
                 alerts += self.engine.update(tid, tuple(box), kp, kc, t, staff_score=score, bags=bags)
-                if self.engine.is_staff(tid):
+                is_staff = self.engine.is_staff(tid)
+                pose_tracks.append((tid, box, kp, kc, score, is_staff))
+                if is_staff:
                     staff_ids.add(tid)
                     log.debug("[%s] track %s treated as staff", self.cam_id, tid)
 
@@ -136,18 +143,24 @@ class CameraWorker(threading.Thread):
         draw_zones(annotated, self.zones)
         cv2.putText(annotated, time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(t)),
                     (10, 25), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (255, 255, 255), 2)
-        self.clipper.push(annotated)
+        self.clipper.push(annotated, posedata.frame_record(t, pose_tracks, bags))
 
         for a in alerts:
             store_id = self.cfg["store_id"]
             name = f"{store_id}_{self.cam_id}_{time.strftime('%Y%m%d_%H%M%S', time.localtime(a.t))}_t{a.track_id}_{a.rule}"
             event_id = self.store.add(store_id, a)
 
-            def done(path, a=a, event_id=event_id):
+            def done(path, pose_path, a=a, event_id=event_id):
                 self.store.set_clip(event_id, path)
+                if pose_path:
+                    self.store.set_pose(event_id, pose_path)
                 self.sender.send(store_id, a, path, event_id)
 
-            self.clipper.trigger(name, on_done=done)
+            header = {"store_id": store_id, "camera_id": self.cam_id, "event_id": event_id,
+                      "rule": a.rule, "severity": a.severity, "track_id": a.track_id, "alert_t": a.t,
+                      "model": self.cfg.get("model", "yolo11n-pose.pt"), "imgsz": self.imgsz,
+                      "zones": self.zones_cfg}
+            self.clipper.trigger(name, on_done=done, pose_header=header)
 
 
 def main():

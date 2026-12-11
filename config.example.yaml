@@ -11,6 +11,7 @@ event_db: data/events.db
 clip_dir: data/clips
 clip_pre_seconds: 8
 clip_post_seconds: 4
+pose_dir: data/pose         # keypoints for every alert window, for training v2. Keep it out of the clip-deletion job
 
 # On-screen alerts: open http://<this-box-ip>:8080 on the security monitor / managers' phones
 dashboard:
