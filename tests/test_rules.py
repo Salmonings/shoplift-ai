@@ -113,3 +113,13 @@ def test_describe_for_live_view():
     assert e.describe(1, 1.0)[1] == "alert"
     assert e.describe(1, 10.0)[1] == "ok"
     assert e.describe(99, 0.0) == (["#99"], "ok")            # unknown track
+
+
+def test_describe_explains_why_nothing_fires():
+    e = RuleEngine("cam", [HV], RuleConfig())
+    k, c = pose(NEUTRAL)
+    c[L_SHOULDER] = 0.1                                      # shoulder hidden
+    e.update(1, BOX, k, c, 0.0)
+    assert "pose unclear" in e.describe(1, 0.0)[0]
+    e.update(2, (2000, 0, 2100, 300), k, [0.9] * 17, 0.0)    # feet outside every zone
+    assert "no zone" in e.describe(2, 0.0)[0]
