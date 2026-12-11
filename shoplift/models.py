@@ -19,6 +19,25 @@ log = logging.getLogger(__name__)
 BAG_CLASSES = [24, 26, 28]  # COCO: backpack, handbag, suitcase
 
 
+def quantize_from(cfg: dict) -> int:
+    """Inference precision for Ultralytics' `quantize` argument: 16 (FP16) or 32 (FP32).
+
+    `quantize` replaced the deprecated `half` flag (Ultralytics 8.4.80). An old
+    `half:` key in config.yaml is still honoured, with a warning, so existing
+    store configs keep working. Default: FP16 on a GPU, FP32 on the CPU.
+    """
+    if "quantize" in cfg and cfg["quantize"] is not None:
+        q = cfg["quantize"]
+        q = {"fp16": 16, "half": 16, "fp32": 32}.get(str(q).lower(), q)
+        if int(q) not in (16, 32):
+            raise ValueError(f"quantize must be 16 or 32 for inference, got {cfg['quantize']!r}")
+        return int(q)
+    if "half" in cfg:
+        log.warning("config key 'half' is deprecated: use 'quantize: %d' instead", 16 if cfg["half"] else 32)
+        return 16 if cfg["half"] else 32
+    return 32 if str(cfg.get("device", 0)) == "cpu" else 16
+
+
 def load(path: str, task: str):
     from ultralytics import YOLO
 
@@ -40,15 +59,15 @@ def estimate_cameras(pose_ms: float, bag_ms: float, fps: float, bag_every: int =
 
 
 class SharedBagDetector:
-    def __init__(self, path: str, device, conf: float, imgsz: int, half: bool):
+    def __init__(self, path: str, device, conf: float, imgsz: int, quantize: int = 16):
         self.model = load(path, "detect")
-        self.device, self.conf, self.imgsz, self.half = device, conf, imgsz, half
+        self.device, self.conf, self.imgsz, self.quantize = device, conf, imgsz, quantize
         self._lock = threading.Lock()
 
     def detect(self, frame) -> list[tuple[float, float, float, float]]:
         with self._lock:
             r = self.model.predict(frame, classes=BAG_CLASSES, conf=self.conf, imgsz=self.imgsz,
-                                   half=self.half, device=self.device, verbose=False)[0]
+                                   quantize=self.quantize, device=self.device, verbose=False)[0]
         if r.boxes is None:
             return []
         return [tuple(b) for b in r.boxes.xyxy.tolist()]

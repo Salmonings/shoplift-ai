@@ -3,7 +3,7 @@ store_id: store-01
 
 model: yolo11n-pose.pt     # after `python -m shoplift.export_trt`: yolo11n-pose.engine (2-3x faster)
 device: 0                  # GPU index, or "cpu" for testing only
-half: true                 # FP16 on the GPU: faster, same accuracy
+quantize: 16               # precision: 16 = FP16 on the GPU (faster, same accuracy), 32 = FP32. Replaces the old `half:`
 imgsz: 640                 # model input size. 480 = faster, slightly less accurate (re-export engines if changed)
 process_fps: 8             # frames analysed per second per camera (override per camera below)
 

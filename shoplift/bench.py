@@ -17,7 +17,7 @@ import time
 import cv2
 
 from .main import load_config
-from .models import SharedBagDetector, estimate_cameras, load
+from .models import SharedBagDetector, estimate_cameras, load, quantize_from
 
 
 def sample_frame(source: str | None):
@@ -61,7 +61,7 @@ def main():
     cfg = load_config(args.config)
     device = cfg.get("device", 0)
     imgsz = int(cfg.get("imgsz", 640))
-    half = bool(cfg.get("half", device != "cpu"))
+    quantize = quantize_from(cfg)
     fps = float(cfg.get("process_fps", 8))
     bag_cfg = cfg.get("bags", {}) or {}
     bag_every = int(bag_cfg.get("every_n_frames", 1))
@@ -69,18 +69,18 @@ def main():
 
     pose = load(cfg.get("model", "yolo11n-pose.pt"), "pose")
     pose_ms = time_it(lambda: pose.track(frame, persist=True, tracker="bytetrack.yaml", classes=[0],
-                                         imgsz=imgsz, half=half, device=device, verbose=False), args.n)
+                                         imgsz=imgsz, quantize=quantize, device=device, verbose=False), args.n)
     bag_ms = 0.0
     if bag_cfg.get("enabled", True):
         bags = SharedBagDetector(bag_cfg.get("model", "yolo11n.pt"), device,
-                                 float(bag_cfg.get("conf", 0.30)), imgsz, half)
+                                 float(bag_cfg.get("conf", 0.30)), imgsz, quantize)
         bag_ms = time_it(lambda: bags.detect(frame), args.n)
 
     n_cfg = len(cfg.get("cameras", []))
     cap = estimate_cameras(pose_ms, bag_ms, fps, bag_every)
     if frame is None:
         raise SystemExit("could not load a frame")
-    print(f"frame {frame.shape[1]}x{frame.shape[0]}, imgsz {imgsz}, half={half}, device={device}")
+    print(f"frame {frame.shape[1]}x{frame.shape[0]}, imgsz {imgsz}, quantize={quantize}, device={device}")
     print(f"pose + tracking : {pose_ms:6.1f} ms/frame")
     print(f"bag detector    : {bag_ms:6.1f} ms/frame (every {bag_every} frame(s))")
     print(f"at {fps:g} fps     : about {cap} cameras with 20% GPU headroom")
